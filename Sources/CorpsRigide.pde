@@ -16,6 +16,7 @@ class CorpsRigide {
 
     private float masse;
     private float inverse_masse;
+    private Matrix3 tenseur_inertie_local = new Matrix3();
     private Matrix3 inverse_tenseur_inertie_local = new Matrix3();
     private Matrix3 inverse_tenseur_inertie_monde = new Matrix3();
     private Matrix4 transformation = new Matrix4();
@@ -38,6 +39,7 @@ class CorpsRigide {
         // Masse nulle ou négative : objet immobile (masse infinie)
         if (nouvelle_masse <= 0) {
             this.inverse_masse = 0.0;
+            this.tenseur_inertie_local = new Matrix3(0, 0, 0,  0, 0, 0,  0, 0, 0);
             this.inverse_tenseur_inertie_local = new Matrix3(0, 0, 0,  0, 0, 0,  0, 0, 0);
             return;
         }
@@ -52,6 +54,11 @@ class CorpsRigide {
         float izz = nouvelle_masse / 12.0 * (w2 + h2);
 
         // Le tenseur est diagonal : son inverse est l'inverse de chaque terme
+        this.tenseur_inertie_local = new Matrix3(
+        ixx, 0, 0,
+        0, iyy, 0,
+        0, 0, izz
+        );
         this.inverse_tenseur_inertie_local = new Matrix3(
         1.0 / ixx, 0, 0,
         0, 1.0 / iyy, 0,
@@ -117,6 +124,33 @@ class CorpsRigide {
         inverse_tenseur_inertie_monde = rotation.mult(inverse_tenseur_inertie_local).mult(rotation.transposer());
     }
 
+    // Convertit un point exprimé dans le repère du corps en coordonnées monde
+    Vecteur3D point_local_vers_monde(Vecteur3D point_local) {
+        return transformation.transformer_position(point_local);
+    }
+
+    // Tenseur d'inertie en coordonnées monde : I = R * I_local * R^T
+    Matrix3 get_tenseur_inertie_monde() {
+        Matrix3 rotation = new Matrix3();
+        rotation.depuis_quaternion(orientation);
+        return rotation.mult(tenseur_inertie_local).mult(rotation.transposer());
+    }
+
+    // Moment cinétique L = I * w (coordonnées monde)
+    Vecteur3D get_moment_cinetique() {
+        return get_tenseur_inertie_monde().mult(velocite_angulaire);
+    }
+
+    // Énergie cinétique de rotation : 1/2 * w . (I * w)
+    float get_energie_rotation() {
+        return 0.5 * velocite_angulaire.produit_scalaire(get_moment_cinetique());
+    }
+
+    // Énergie cinétique de translation : 1/2 * m * v^2
+    float get_energie_translation() {
+        return 0.5 * masse * velocite.norme_carree();
+    }
+
     float get_masse() {
         return this.masse;
     }
@@ -127,6 +161,10 @@ class CorpsRigide {
 
     Matrix4 get_transformation() {
         return this.transformation;
+    }
+
+    Matrix3 get_tenseur_inertie_local() {
+        return this.tenseur_inertie_local;
     }
 
     Matrix3 get_inverse_tenseur_inertie_monde() {

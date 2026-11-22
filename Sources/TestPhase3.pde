@@ -21,6 +21,9 @@ class TestPhase3 {
 
     // Tests CorpsRigide
     tester_corps_rigide();
+    tester_tenseur_inertie_monde();
+    tester_generateurs_corps_rigide();
+    tester_vol_libre();
 
     println("\n--- FIN DES TESTS ---");
   }
@@ -52,6 +55,117 @@ class TestPhase3 {
     fixe.ajouter_force_au_point(new Vecteur3D(0, 10, 0), new Vecteur3D(1, 0, 0));
     fixe.integrer_euler(0.1);
     valider_test("Masse nulle : immobile", fixe.position.norme() == 0 && fixe.velocite_angulaire.norme() == 0);
+  }
+
+
+  void tester_tenseur_inertie_monde() {
+    println("\n>> CorpsRigide : Tenseur d'inertie en coordonnees monde");
+
+    // Boite 2 x 1 x 1, masse 1 : Ixx = 1/6, Iyy = 5/12, donc I^-1 local = diag(6, 2.4, 2.4)
+    CorpsRigide c = new CorpsRigide(new Vecteur3D(0, 0, 0), new Vecteur3D(2, 1, 1), 1.0, 1.0, 1.0);
+    Matrix3 inv0 = c.get_inverse_tenseur_inertie_monde();
+    valider_test("Orientation identite : I^-1 monde = I^-1 local", abs(inv0.m[0] - 6.0) < 0.001 && abs(inv0.m[4] - 2.4) < 0.001 && abs(inv0.m[1]) < 0.001);
+
+    // Rotation de 90 degres autour de Z : les axes X et Y s'echangent
+    c.orientation = new Quaternion(new Vecteur3D(0, 0, 1), HALF_PI);
+    c.calculer_donnees_derivees();
+    Matrix3 inv90 = c.get_inverse_tenseur_inertie_monde();
+    valider_test("Rotation 90 deg : Ixx et Iyy echanges", abs(inv90.m[0] - 2.4) < 0.001 && abs(inv90.m[4] - 6.0) < 0.001);
+
+    // Rotation de 45 degres autour de Z : terme croise (a - b) * cos * sin = 3.6 * 0.5 = +1.8
+    // (le signe depend de la convention de rotation : ce test detecte une matrice transposee)
+    c.orientation = new Quaternion(new Vecteur3D(0, 0, 1), QUARTER_PI);
+    c.calculer_donnees_derivees();
+    Matrix3 inv45 = c.get_inverse_tenseur_inertie_monde();
+    valider_test("Rotation 45 deg : terme croise de I^-1 = +1.8", abs(inv45.m[1] - 1.8) < 0.001 && abs(inv45.m[3] - 1.8) < 0.001);
+
+    // Le tenseur monde est symetrique et I * I^-1 = identite
+    Matrix3 prod = c.get_tenseur_inertie_monde().mult(inv45);
+    valider_test("I monde * I^-1 monde = identite", abs(prod.m[0] - 1.0) < 0.001 && abs(prod.m[4] - 1.0) < 0.001 && abs(prod.m[1]) < 0.001);
+  }
+
+  void tester_generateurs_corps_rigide() {
+    println("\n>> Generateurs de force pour corps rigides et registre");
+
+    // Gravite : F = m * g au centre de masse, donc aucun torque
+    CorpsRigide c = new CorpsRigide(new Vecteur3D(0, 0, 0), new Vecteur3D(1, 1, 1), 4.0, 1.0, 1.0);
+    GenerateurGraviteCorpsRigide gravite = new GenerateurGraviteCorpsRigide(new Vecteur3D(0, 10, 0));
+    gravite.appliquer_force(c, 0.01);
+    valider_test("Gravite : force = m * g", abs(c.accumulateur_force.y - 40.0) < 0.001);
+    valider_test("Gravite : aucun torque", c.accumulateur_torque.norme() == 0);
+
+    // Gravite sur un objet de masse infinie : ignoree
+    CorpsRigide fixe = new CorpsRigide(new Vecteur3D(0, 0, 0), new Vecteur3D(1, 1, 1), 0.0, 1.0, 1.0);
+    gravite.appliquer_force(fixe, 0.01);
+    valider_test("Gravite : masse infinie ignoree", fixe.accumulateur_force.norme() == 0);
+
+    // Poussee : l'impulsion totale F * duree_totale est exacte meme si la duree ne tombe pas sur un nombre entier de pas
+    CorpsRigide b = new CorpsRigide(new Vecteur3D(0, 0, 0), new Vecteur3D(2, 1, 1), 2.0, 1.0, 1.0);
+    GenerateurForcePoussee poussee = new GenerateurForcePoussee(new Vecteur3D(100, 0, 0), new Vecteur3D(0, 0.5, 0), 0.05);
+    float dt = 0.02;
+    for (int i = 0; i < 6; i++) {
+      poussee.appliquer_force(b, dt);
+      b.integrer_euler(dt);
+    }
+    // Impulsion = 100 * 0.05 = 5 -> delta v = 5 / 2 = 2.5
+    valider_test("Poussee : impulsion exacte (dernier pas partiel)", abs(b.velocite.x - 2.5) < 0.001);
+    valider_test("Poussee : inactive apres sa duree", !poussee.est_active());
+    valider_test("Poussee decentree : rotation creee", b.velocite_angulaire.norme() > 0.001);
+
+    // Le point d'application suit la rotation du corps
+    CorpsRigide r = new CorpsRigide(new Vecteur3D(5, 0, 0), new Vecteur3D(2, 1, 1), 1.0, 1.0, 1.0);
+    r.orientation = new Quaternion(new Vecteur3D(0, 0, 1), HALF_PI);
+    r.calculer_donnees_derivees();
+    Vecteur3D p = r.point_local_vers_monde(new Vecteur3D(1, 0, 0));
+    valider_test("Point local (1,0,0) apres rotation 90 deg Z -> (5,1,0)", abs(p.x - 5.0) < 0.001 && abs(p.y - 1.0) < 0.001 && abs(p.z) < 0.001);
+
+    // Registre : applique les generateurs enregistres et peut retirer un corps
+    RegistreDeForcesCorpsRigide registre = new RegistreDeForcesCorpsRigide();
+    CorpsRigide a1 = new CorpsRigide(new Vecteur3D(0, 0, 0), new Vecteur3D(1, 1, 1), 1.0, 1.0, 1.0);
+    CorpsRigide a2 = new CorpsRigide(new Vecteur3D(0, 0, 0), new Vecteur3D(1, 1, 1), 1.0, 1.0, 1.0);
+    registre.ajouter(a1, gravite);
+    registre.ajouter(a2, gravite);
+    registre.retirer_corps(a2);
+    registre.appliquer_forces(0.01);
+    valider_test("Registre : corps retire non affecte", abs(a1.accumulateur_force.y - 10.0) < 0.001 && a2.accumulateur_force.norme() == 0);
+  }
+
+  void tester_vol_libre() {
+    println("\n>> Vol libre : parabole du centre de masse et rotation constante");
+
+    float g = 490.5;
+    float dt = 1.0 / 120.0;
+    CorpsRigide c = new CorpsRigide(new Vecteur3D(0, -120, 0), new Vecteur3D(80, 50, 50), 5.0, 1.0, 1.0);
+    GenerateurGraviteCorpsRigide gravite = new GenerateurGraviteCorpsRigide(new Vecteur3D(0, g, 0));
+    GenerateurForcePoussee poussee = new GenerateurForcePoussee(new Vecteur3D(5 * 400 / 0.04, 0, 0), new Vecteur3D(-36, -15, 0), 0.04);
+
+    for (int i = 0; i < 12; i++) { // 0.1 s : poussee (0.04 s) puis vol libre
+      gravite.appliquer_force(c, dt);
+      poussee.appliquer_force(c, dt);
+      c.integrer_euler(dt);
+    }
+    float wApres = c.velocite_angulaire.norme();
+    Vecteur3D L = c.get_moment_cinetique();
+
+    for (int i = 0; i < 120; i++) { // 1 s de vol libre sans torque
+      gravite.appliquer_force(c, dt);
+      c.integrer_euler(dt);
+    }
+
+    valider_test("Vol libre : vitesse horizontale conservee", abs(c.velocite.x - 400) < 1.0);
+    valider_test("Vol libre : vitesse angulaire constante (aucun torque)", abs(c.velocite_angulaire.norme() - wApres) < 0.001);
+    valider_test("Vol libre : quaternion normalise", abs(c.orientation.norme() - 1.0) < 0.001);
+    valider_test("Vol libre : la boite a tourne (orientation modifiee)", abs(c.orientation.w) < 0.99);
+    valider_test("Moment cinetique : I * w non nul apres une poussee decentree", L.norme() > 0.001);
+
+    // Chute libre sans rotation : y(t) = y0 + 1/2 g t^2
+    CorpsRigide chute = new CorpsRigide(new Vecteur3D(0, -300, 0), new Vecteur3D(1, 1, 1), 1.0, 1.0, 1.0);
+    for (int i = 0; i < 120; i++) {
+      gravite.appliquer_force(chute, dt);
+      chute.integrer_euler(dt);
+    }
+    float attendu = -300 + 0.5 * g * 1.0;
+    valider_test("Chute libre : y(1 s) = y0 + g/2 (a 2 % pres)", abs(chute.position.y - attendu) < 0.02 * abs(0.5 * g));
   }
 
   void tester_quaternion_normalisation() {
@@ -206,6 +320,25 @@ class TestPhase3 {
     // Edge case : Quaternion identité
     m.depuis_quaternion(new Quaternion(1, 0, 0, 0));
     valider_test("Matrix3 depuis Quaternion identite", m.m[0] == 1 && m.m[4] == 1 && m.m[8] == 1 && m.m[1] == 0);
+
+    // Convention : +90 degres autour de Z doit envoyer X sur +Y (et Y sur -X)
+    m.depuis_quaternion(new Quaternion(new Vecteur3D(0, 0, 1), HALF_PI));
+    Vecteur3D x_tourne = m.mult(new Vecteur3D(1, 0, 0));
+    Vecteur3D y_tourne = m.mult(new Vecteur3D(0, 1, 0));
+    valider_test("Matrix3 : +90 deg autour de Z envoie X sur +Y", abs(x_tourne.x) < 0.001 && abs(x_tourne.y - 1.0) < 0.001 && abs(x_tourne.z) < 0.001);
+    valider_test("Matrix3 : +90 deg autour de Z envoie Y sur -X", abs(y_tourne.x + 1.0) < 0.001 && abs(y_tourne.y) < 0.001);
+
+    // La matrice doit etre orthogonale : R * R^T = identite, det = 1
+    m.depuis_quaternion(new Quaternion(new Vecteur3D(1, 2, 3), 1.1));
+    Matrix3 rrt = m.mult(m.transposer());
+    valider_test("Matrix3 depuis Quaternion : R * R^T = I et det = 1", abs(rrt.m[0] - 1) < 0.001 && abs(rrt.m[4] - 1) < 0.001 && abs(rrt.m[1]) < 0.001 && abs(m.determinant() - 1.0) < 0.001);
+
+    // Coherence avec le quaternion : tourner par la matrice = q * v * q^-1
+    Quaternion q = new Quaternion(new Vecteur3D(1, 2, 3), 1.1);
+    Quaternion v_quat = new Quaternion(0, 1, 0, 0);
+    Quaternion tourne = q.mult(v_quat).mult(q.conjugue());
+    Vecteur3D par_matrice = m.mult(new Vecteur3D(1, 0, 0));
+    valider_test("Matrix3 coherente avec q * v * q^-1", abs(tourne.x - par_matrice.x) < 0.001 && abs(tourne.y - par_matrice.y) < 0.001 && abs(tourne.z - par_matrice.z) < 0.001);
   }
 
   void tester_matrix4_operations_base() {
@@ -277,6 +410,15 @@ class TestPhase3 {
     m.depuis_orientation_et_position(q, pos);
 
     valider_test("Construction depuis Orientation et Position", m.m[0] == 1 && m.m[5] == 1 && m.m[10] == 1 && m.m[3] == -5 && m.m[7] == 12 && m.m[11] == 42);
+
+    // Convention : +90 degres autour de Z puis translation (10, 0, 0) : X local -> (10, 1, 0)
+    m.depuis_orientation_et_position(new Quaternion(new Vecteur3D(0, 0, 1), HALF_PI), new Vecteur3D(10, 0, 0));
+    Vecteur3D p = m.transformer_position(new Vecteur3D(1, 0, 0));
+    valider_test("Matrix4 : rotation +90 deg Z puis translation", abs(p.x - 10.0) < 0.001 && abs(p.y - 1.0) < 0.001 && abs(p.z) < 0.001);
+
+    // La matrice inverse doit ramener le point au repere local
+    Vecteur3D retour = m.inverser().transformer_position(p);
+    valider_test("Matrix4 : M^-1 ramene au repere local", abs(retour.x - 1.0) < 0.001 && abs(retour.y) < 0.001 && abs(retour.z) < 0.001);
   }
 
   void valider_test(String nom_test, boolean condition) {

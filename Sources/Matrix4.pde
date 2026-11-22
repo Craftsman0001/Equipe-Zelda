@@ -120,17 +120,17 @@ class Matrix4 {
     void depuis_orientation_et_position(Quaternion q, Vecteur3D pos) {
         float w = q.w, x = q.x, y = q.y, z = q.z;
         m[0] = 1.0 - 2.0 * (y * y + z * z);
-        m[1] = 2.0 * (x * y + z * w);
-        m[2] = 2.0 * (x * z - y * w);
+        m[1] = 2.0 * (x * y - z * w);
+        m[2] = 2.0 * (x * z + y * w);
         m[3] = pos.x;
 
-        m[4] = 2.0 * (x * y - z * w);
+        m[4] = 2.0 * (x * y + z * w);
         m[5] = 1.0 - 2.0 * (x * x + z * z);
-        m[6] = 2.0 * (y * z + x * w);
+        m[6] = 2.0 * (y * z - x * w);
         m[7] = pos.y;
 
-        m[8]  = 2.0 * (x * z + y * w);
-        m[9]  = 2.0 * (y * z - x * w);
+        m[8]  = 2.0 * (x * z - y * w);
+        m[9]  = 2.0 * (y * z + x * w);
         m[10] = 1.0 - 2.0 * (x * x + y * y);
         m[11] = pos.z;
     }

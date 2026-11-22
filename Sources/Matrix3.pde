@@ -117,16 +117,17 @@ class Matrix3 {
     // Construit une matrice 3x3 à partir d'une orientation (quaternion)
     void depuis_quaternion(Quaternion q) {
         float w = q.w, x = q.x, y = q.y, z = q.z;
+        // Matrice de rotation R (convention colonne : v' = R * v)
         m[0] = 1.0 - 2.0 * (y * y + z * z);
-        m[1] = 2.0 * (x * y + z * w);
-        m[2] = 2.0 * (x * z - y * w);
+        m[1] = 2.0 * (x * y - z * w);
+        m[2] = 2.0 * (x * z + y * w);
 
-        m[3] = 2.0 * (x * y - z * w);
+        m[3] = 2.0 * (x * y + z * w);
         m[4] = 1.0 - 2.0 * (x * x + z * z);
-        m[5] = 2.0 * (y * z + x * w);
+        m[5] = 2.0 * (y * z - x * w);
 
-        m[6] = 2.0 * (x * z + y * w);
-        m[7] = 2.0 * (y * z - x * w);
+        m[6] = 2.0 * (x * z - y * w);
+        m[7] = 2.0 * (y * z + x * w);
         m[8] = 1.0 - 2.0 * (x * x + y * y);
     }
 }
