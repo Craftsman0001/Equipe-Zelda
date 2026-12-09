@@ -110,6 +110,18 @@ class ProjectileBoite {
     endShape();
   }
 
+  void dessiner_volume_englobant() {
+    SphereEnglobante s = corps.get_sphere_englobante();
+    pushMatrix();
+    translate(s.centre.x, s.centre.y, s.centre.z);
+    noFill();
+    stroke(255, 255, 255, 80);
+    strokeWeight(1);
+    sphereDetail(12);         
+    sphere(s.rayon);
+    popMatrix();
+  }
+
   // Éléments toujours visibles (dessinés sans test de profondeur) : centre de masse, repère local,
   // point d'application de la force, axe et vitesse de rotation.
   void dessiner_marqueurs() {

@@ -63,6 +63,10 @@ float camPitch = 0.35;
 float camDist = 1900.0;
 Vecteur3D camCible = new Vecteur3D(500.0, -100.0, 0.0);
 
+
+boolean afficherVolumeEnglobant = true;
+OcTree octree = new OcTree(new Vecteur3D(1200, -500, 200), 2000, 0, 2, 4);
+
 int[] couleursTirs;
 PFont police;
 
@@ -97,6 +101,14 @@ void draw() {
   mettreAJourPhysique(dt);
   mettreAJourCamera();
 
+  octree.vider();
+  for (ProjectileBoite p : projectiles) {
+    octree.inserer(p.corps);
+  }
+
+  // TODO, sert a rien pour l'instant, a utiliser dans la phase restreinte
+  ArrayList<ContactPotentiel> paires = octree.obtenir_collisions_potentielles(); 
+
   background(14, 18, 32);
   perspective(PI / 3.0, float(width) / float(height), 20, 30000);
   camera(camCible.x + camDist * cos(camPitch) * sin(camYaw),
@@ -118,7 +130,12 @@ void draw() {
   lights();
   for (ProjectileBoite p : projectiles) {
     p.dessiner(210);
+    if (afficherVolumeEnglobant) {
+      p.dessiner_volume_englobant();
+    }
   }
+
+  octree.dessiner();
 
   // Aperçu de la boîte prête à être lancée (translucide) avec le point d'application et la force
   ProjectileBoite apercu = creerProjectile(color(255, 255, 255));

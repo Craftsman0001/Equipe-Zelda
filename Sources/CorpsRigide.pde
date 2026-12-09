@@ -6,7 +6,7 @@ class CorpsRigide {
     public Quaternion orientation = new Quaternion();
     public Vecteur3D velocite_angulaire = new Vecteur3D();
     public Vecteur3D dimensions; // Taille complète de la boîte (largeur, hauteur, profondeur)
-
+    
     // Facteurs d'amortissement dans [0, 1] : 1 = aucun amortissement
     public float damping_lineaire;
     public float damping_angulaire;
@@ -20,11 +20,14 @@ class CorpsRigide {
     private Matrix3 inverse_tenseur_inertie_local = new Matrix3();
     private Matrix3 inverse_tenseur_inertie_monde = new Matrix3();
     private Matrix4 transformation = new Matrix4();
+    private SphereEnglobante sphere_englobante;
 
     CorpsRigide(Vecteur3D position_initiale, Vecteur3D dimensions, float masse,
                 float damping_lineaire, float damping_angulaire) {
         this.position = position_initiale;
         this.dimensions = dimensions; // Doit être défini avant set_masse (tenseur d'inertie)
+        this.sphere_englobante = new SphereEnglobante(position, 0.0);
+        calc_rayon_sphere_englobante();
         this.damping_lineaire = damping_lineaire;
         this.damping_angulaire = damping_angulaire;
 
@@ -122,6 +125,8 @@ class CorpsRigide {
         Matrix3 rotation = new Matrix3();
         rotation.depuis_quaternion(orientation);
         inverse_tenseur_inertie_monde = rotation.mult(inverse_tenseur_inertie_local).mult(rotation.transposer());
+
+        sphere_englobante.centre = position;
     }
 
     // Convertit un point exprimé dans le repère du corps en coordonnées monde
@@ -169,5 +174,13 @@ class CorpsRigide {
 
     Matrix3 get_inverse_tenseur_inertie_monde() {
         return this.inverse_tenseur_inertie_monde;
+    }
+
+    SphereEnglobante get_sphere_englobante() {
+        return this.sphere_englobante;
+    }
+
+    void calc_rayon_sphere_englobante() {
+        sphere_englobante.rayon = 0.5 * sqrt(dimensions.norme_carree());
     }
 }
