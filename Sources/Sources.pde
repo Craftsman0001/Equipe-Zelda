@@ -67,6 +67,14 @@ Vecteur3D camCible = new Vecteur3D(500.0, -100.0, 0.0);
 boolean afficherVolumeEnglobant = true;
 OcTree octree = new OcTree(new Vecteur3D(1200, -500, 200), 2000, 0, 2, 4);
 
+// Phase restreinte
+final float RESTITUTION = 0.4;
+Plan sol = new Plan(new Vecteur3D(0.0, -1.0, 0.0), -SOL_Y);
+DetecteurCollisions detecteur = new DetecteurCollisions();
+CollisionData donneesCollision = new CollisionData(RESTITUTION);
+int nombrePaires = 0;
+boolean afficherContacts = true;
+
 int[] couleursTirs;
 PFont police;
 
@@ -80,6 +88,8 @@ void setup() {
   println();
   TestPhase3 test_phase_3 = new TestPhase3();
   test_phase_3.executerTests();
+  println();
+  new TestPhase4().executerTests();
 
   police = createFont("SansSerif", 32, true);
   textFont(police);
@@ -100,14 +110,6 @@ void draw() {
   calculerDeltaTemps();
   mettreAJourPhysique(dt);
   mettreAJourCamera();
-
-  octree.vider();
-  for (ProjectileBoite p : projectiles) {
-    octree.inserer(p.corps);
-  }
-
-  // TODO, sert a rien pour l'instant, a utiliser dans la phase restreinte
-  ArrayList<ContactPotentiel> paires = octree.obtenir_collisions_potentielles(); 
 
   background(14, 18, 32);
   perspective(PI / 3.0, float(width) / float(height), 20, 30000);
@@ -143,6 +145,10 @@ void draw() {
   noLights();
   apercu.dessiner_marqueurs();
   apercu.dessiner_fleche_force(puissance * 0.3);
+
+  if (afficherContacts) {
+    dessinerContacts();
+  }
 
   for (ProjectileBoite p : projectiles) {
     p.dessiner_marqueurs();
@@ -195,6 +201,43 @@ void pasDeSimulation(float dtLocal) {
       registreForces.retirer_corps(p.corps);
       evaluerTir(p);
     }
+  }
+
+  detecterCollisions();
+}
+
+// Phase élargie : l'octree ne garde que les paires dont les sphères englobantes se chevauchent.
+// Phase restreinte : chaque paire passe le test boîte-boîte, et chaque boîte le test boîte-plan contre le sol.
+void detecterCollisions() {
+  octree.vider();
+  for (ProjectileBoite p : projectiles) {
+    octree.inserer(p.corps);
+  }
+  ArrayList<ContactPotentiel> paires = octree.obtenir_collisions_potentielles();
+  nombrePaires = paires.size();
+
+  donneesCollision.vider();
+  for (ContactPotentiel paire : paires) {
+    detecteur.boite_et_boite(new Boite(paire.a), new Boite(paire.b), donneesCollision);
+  }
+  for (ProjectileBoite p : projectiles) {
+    detecteur.boite_et_plan(new Boite(p.corps), sol, donneesCollision);
+  }
+}
+
+void dessinerContacts() {
+  for (ContactCorpsRigide c : donneesCollision.contacts) {
+    Vecteur3D bout = c.point.add(c.normale.mult(30.0 + c.penetration * 2.0));
+    stroke(255, 160, 40);
+    strokeWeight(2);
+    line(c.point.x, c.point.y, c.point.z, bout.x, bout.y, bout.z);
+    pushMatrix();
+    translate(c.point.x, c.point.y, c.point.z);
+    noStroke();
+    fill(255, 50, 50);
+    sphereDetail(6);
+    sphere(5);
+    popMatrix();
   }
 }
 
@@ -308,6 +351,8 @@ void keyPressed() {
   if (k == 't') echelleTemps = (echelleTemps == 1.0) ? 0.2 : 1.0;
   if (k == 'g') afficherGuide = !afficherGuide;
   if (k == 'r') reinitialiser();
+  if (k == 'v') afficherVolumeEnglobant = !afficherVolumeEnglobant;
+  if (k == 'c') afficherContacts = !afficherContacts;
 }
 
 void mouseDragged() {
@@ -455,6 +500,16 @@ void dessinerHUD(ProjectileBoite apercu) {
        + "  Izz " + nf(inertie.m[8] / echelleI, 0, 2), 22, 200);
   text("Ralenti [T] : " + (echelleTemps == 1.0 ? "non" : "oui (x0.2)") + "    Guide [G] : " + (afficherGuide ? "oui" : "non"), 22, 220);
   text("Réinitialiser [R]    LANCER : [ESPACE]", 22, 240);
+
+  // --- Collisions : phase élargie vs phase restreinte ---
+  fill(8, 12, 26, 200);
+  rect(10, 272, 360, 70, 8);
+  fill(120, 230, 140);
+  textSize(14);
+  text("Phase élargie (octree) : " + nombrePaires + " paire(s)", 22, 282);
+  text("Phase restreinte : " + donneesCollision.contacts.size() + " contact(s)", 22, 302);
+  fill(230, 235, 250);
+  text("Sphères [V] : " + (afficherVolumeEnglobant ? "oui" : "non") + "    Contacts [C] : " + (afficherContacts ? "oui" : "non"), 22, 322);
 
   // --- Score ---
   fill(8, 12, 26, 200);

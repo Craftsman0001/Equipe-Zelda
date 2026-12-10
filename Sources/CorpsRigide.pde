@@ -134,6 +134,33 @@ class CorpsRigide {
         return transformation.transformer_position(point_local);
     }
 
+    // Inverse de point_local_vers_monde : la rotation est orthonormée, donc R^-1 = R^T
+    Vecteur3D point_monde_vers_local(Vecteur3D point_monde) {
+        Vecteur3D d = point_monde.sub(position);
+        return new Vecteur3D(d.produit_scalaire(get_axe(0)), d.produit_scalaire(get_axe(1)), d.produit_scalaire(get_axe(2)));
+    }
+
+    // Axe local i (0 = x, 1 = y, 2 = z) en coordonnées monde : colonne i de la matrice de transformation
+    Vecteur3D get_axe(int i) {
+        return new Vecteur3D(transformation.m[i], transformation.m[4 + i], transformation.m[8 + i]);
+    }
+
+    // Les 8 coins de la boîte en coordonnées monde
+    ArrayList<Vecteur3D> coins_monde() {
+        ArrayList<Vecteur3D> coins = new ArrayList<Vecteur3D>();
+        float hx = dimensions.x / 2.0;
+        float hy = dimensions.y / 2.0;
+        float hz = dimensions.z / 2.0;
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                for (int sz = -1; sz <= 1; sz += 2) {
+                    coins.add(point_local_vers_monde(new Vecteur3D(sx * hx, sy * hy, sz * hz)));
+                }
+            }
+        }
+        return coins;
+    }
+
     // Tenseur d'inertie en coordonnées monde : I = R * I_local * R^T
     Matrix3 get_tenseur_inertie_monde() {
         Matrix3 rotation = new Matrix3();

@@ -42,27 +42,11 @@ class ProjectileBoite {
     }
   }
 
-  // Les 8 coins de la boîte en coordonnées monde (via la matrice de transformation)
-  ArrayList<Vecteur3D> coins_monde() {
-    ArrayList<Vecteur3D> coins = new ArrayList<Vecteur3D>();
-    float hx = corps.dimensions.x / 2.0;
-    float hy = corps.dimensions.y / 2.0;
-    float hz = corps.dimensions.z / 2.0;
-    for (int sx = -1; sx <= 1; sx += 2) {
-      for (int sy = -1; sy <= 1; sy += 2) {
-        for (int sz = -1; sz <= 1; sz += 2) {
-          coins.add(corps.point_local_vers_monde(new Vecteur3D(sx * hx, sy * hy, sz * hz)));
-        }
-      }
-    }
-    return coins;
-  }
-
   // Arrêt simple quand le coin le plus bas touche le sol (ce n'est PAS une gestion de collisions :
   // pas de rebond ni de réaction, la boîte est simplement figée là où elle touche).
   boolean verifier_atterrissage(float sol_y) {
     float y_max = -1000000.0;
-    for (Vecteur3D coin : coins_monde()) {
+    for (Vecteur3D coin : corps.coins_monde()) {
       if (coin.y > y_max) y_max = coin.y;
     }
     if (y_max < sol_y) return false;
