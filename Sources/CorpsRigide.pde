@@ -22,6 +22,15 @@ class CorpsRigide {
     private Matrix4 transformation = new Matrix4();
     private SphereEnglobante sphere_englobante;
 
+    // Mise en sommeil : un corps immobile depuis un moment n'est plus intégré ni résolu.
+    // Ça supprime les micro-tremblements des piles de boîtes et économise du calcul.
+    // Il est réveillé par le résolveur dès qu'un corps éveillé le percute.
+    public boolean endormi = false;
+    private float temps_repos = 0.0;
+    final float SEUIL_SOMMEIL_VITESSE = 12.0;    // unités/s (~0.25 m/s)
+    final float SEUIL_SOMMEIL_ROTATION = 0.25;   // rad/s
+    final float DELAI_SOMMEIL = 0.5;             // secondes d'immobilité avant de s'endormir
+
     CorpsRigide(Vecteur3D position_initiale, Vecteur3D dimensions, float masse,
                 float damping_lineaire, float damping_angulaire) {
         this.position = position_initiale;
@@ -91,8 +100,8 @@ class CorpsRigide {
 
     // Intégration d'Euler (semi-implicite) des mouvements linéaire et rotationnel
     void integrer_euler(float dt) {
-        // Éviter qu'un objet de masse infinie ne subisse des calculs inutiles
-        if (inverse_masse <= 0) {
+        // Éviter qu'un objet de masse infinie (ou endormi) ne subisse des calculs inutiles
+        if (inverse_masse <= 0 || endormi) {
             vider_accumulateurs();
             return;
         }
@@ -159,6 +168,53 @@ class CorpsRigide {
             }
         }
         return coins;
+    }
+
+    // ---------- Réponse aux collisions ----------
+
+    // Vitesse d'un point du corps (coordonnées monde) : v_p = v + w x r
+    Vecteur3D velocite_au_point(Vecteur3D point_monde) {
+        Vecteur3D r = point_monde.sub(position);
+        return velocite.add(velocite_angulaire.produit_vectoriel(r));
+    }
+
+    // Impulsion J appliquée en un point : changement instantané de vitesse
+    //   dv = J / m          dw = I^-1 (monde) * (r x J)
+    void appliquer_impulsion(Vecteur3D impulsion, Vecteur3D point_monde) {
+        if (inverse_masse <= 0 || endormi) return;
+        Vecteur3D r = point_monde.sub(position);
+        velocite = velocite.add(impulsion.mult(inverse_masse));
+        velocite_angulaire = velocite_angulaire.add(inverse_tenseur_inertie_monde.mult(r.produit_vectoriel(impulsion)));
+    }
+
+    // Déplacement direct (correction d'interpénétration), sans toucher aux vitesses
+    void deplacer(Vecteur3D deplacement) {
+        position = position.add(deplacement);
+        calculer_donnees_derivees();
+    }
+
+    // Appelé à la fin de chaque pas : endort le corps s'il est resté immobile assez longtemps
+    void mettre_a_jour_sommeil(float dt) {
+        if (endormi || inverse_masse <= 0) return;
+
+        boolean immobile = velocite.norme_carree() < SEUIL_SOMMEIL_VITESSE * SEUIL_SOMMEIL_VITESSE
+                        && velocite_angulaire.norme_carree() < SEUIL_SOMMEIL_ROTATION * SEUIL_SOMMEIL_ROTATION;
+        temps_repos = immobile ? temps_repos + dt : 0.0;
+
+        if (temps_repos >= DELAI_SOMMEIL) {
+            endormir();
+        }
+    }
+
+    void endormir() {
+        endormi = true;
+        velocite = new Vecteur3D();
+        velocite_angulaire = new Vecteur3D();
+    }
+
+    void reveiller() {
+        endormi = false;
+        temps_repos = 0.0;
     }
 
     // Tenseur d'inertie en coordonnées monde : I = R * I_local * R^T

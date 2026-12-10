@@ -50,7 +50,78 @@ class TestPhase4 {
     detecteur.boite_et_plan(new Boite(boite(new Vecteur3D(0, -20, 0), 80, 50, 50)), sol, d);
     valider_test("Boîte-plan : normale copiée (pas celle du plan)", d.contacts.get(0).normale != sol.normale);
 
+    // Boîtes non alignées : un coin effleure à peine le dessus -> normale verticale (pas latérale)
+    d.vider();
+    CorpsRigide tournee = boite(new Vecteur3D(10, -49.995, 5), 50, 50, 50);
+    tournee.orientation = new Quaternion(new Vecteur3D(0, 1, 0), 0.6);
+    tournee.calculer_donnees_derivees();
+    detecteur.boite_et_boite(new Boite(tournee), new Boite(a), d);
+    boolean normales_verticales = !d.contacts.isEmpty();
+    for (ContactCorpsRigide k : d.contacts) {
+      if (abs(abs(k.normale.y) - 1) > 0.01 || k.penetration > 1) normales_verticales = false;
+    }
+    valider_test("Boîte-boîte : coin qui effleure le dessus -> normale verticale", normales_verticales);
+
+    executerTestsResolution();
+
     println("\n--- FIN DES TESTS ---");
+  }
+
+  // ---------- Résolution par impulsions ----------
+  void executerTestsResolution() {
+    ResolveurContactsCorpsRigide resolveur = new ResolveurContactsCorpsRigide(20, 100, 0.0);
+    final float e = 0.4;
+
+    // Boîte à plat qui tombe à 200 u/s sur le sol : rebond à -e * v, aucune rotation
+    CollisionData d = new CollisionData(e);
+    CorpsRigide r = boite(new Vecteur3D(0, -24, 0), 50, 50, 50);
+    r.velocite = new Vecteur3D(0, 200, 0);
+    detecteur.boite_et_plan(new Boite(r), sol, d);
+    resolveur.resoudre(d.contacts);
+    valider_test("Impulsion boîte-sol : rebond v = -e * v0", abs(r.velocite.y + e * 200) < 1.0);
+    valider_test("Impulsion boîte-sol à plat : aucune rotation", r.velocite_angulaire.norme() < 0.01);
+    valider_test("Correction de position : la boîte ressort du sol", r.position.y < -24.0);
+
+    // Choc lent : sous le seuil de rebond, la boîte s'arrête simplement (contact au repos)
+    d.vider();
+    CorpsRigide lent = boite(new Vecteur3D(0, -24, 0), 50, 50, 50);
+    lent.velocite = new Vecteur3D(0, 20, 0);
+    detecteur.boite_et_plan(new Boite(lent), sol, d);
+    resolveur.resoudre(d.contacts);
+    valider_test("Contact au repos : pas de rebond", abs(lent.velocite.y) < 0.5);
+
+    // Boîte qui touche le sol par UN coin : l'impulsion excentrée la fait tourner
+    d.vider();
+    CorpsRigide coin = boite(new Vecteur3D(0, -38, 0), 50, 50, 50); // un seul coin sous le sol
+    coin.orientation = new Quaternion(new Vecteur3D(1, 0, 1), 0.5);
+    coin.calculer_donnees_derivees();
+    coin.velocite = new Vecteur3D(0, 200, 0);
+    detecteur.boite_et_plan(new Boite(coin), sol, d);
+    resolveur.resoudre(d.contacts);
+    valider_test("Impulsion excentrée : la boîte se met à tourner", coin.velocite_angulaire.norme() > 0.1);
+
+    // Choc frontal de deux boîtes identiques : conservation de la quantité de mouvement,
+    // vitesses finales (1 - e)/2 * v0 et (1 + e)/2 * v0
+    d.vider();
+    CorpsRigide gauche = boite(new Vecteur3D(0, 0, 0), 50, 50, 50);
+    CorpsRigide droite = boite(new Vecteur3D(49, 0, 0), 50, 50, 50);
+    gauche.velocite = new Vecteur3D(100, 0, 0);
+    detecteur.boite_et_boite(new Boite(gauche), new Boite(droite), d);
+    resolveur.resoudre(d.contacts);
+    float p = gauche.velocite.x + droite.velocite.x;
+    valider_test("Choc boîte-boîte : quantité de mouvement conservée", abs(p - 100) < 0.5);
+    valider_test("Choc boîte-boîte : vitesses (1-e)/2 v0 et (1+e)/2 v0",
+                 abs(gauche.velocite.x - 30) < 1.0 && abs(droite.velocite.x - 70) < 1.0);
+
+    // Sommeil : une boîte endormie percutée par une boîte rapide se réveille
+    d.vider();
+    CorpsRigide dormeuse = boite(new Vecteur3D(49, 0, 0), 50, 50, 50);
+    dormeuse.endormir();
+    CorpsRigide boulet = boite(new Vecteur3D(0, 0, 0), 50, 50, 50);
+    boulet.velocite = new Vecteur3D(150, 0, 0);
+    detecteur.boite_et_boite(new Boite(boulet), new Boite(dormeuse), d);
+    resolveur.resoudre(d.contacts);
+    valider_test("Sommeil : la boîte percutée se réveille et part", !dormeuse.endormi && dormeuse.velocite.x > 10);
   }
 
   CorpsRigide boite(Vecteur3D position, float x, float y, float z) {
